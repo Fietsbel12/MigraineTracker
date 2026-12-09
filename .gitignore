@@ -472,5 +472,28 @@ composer.lock
 *.sass.map
 *.scss.map
 
-###### Database
+##### MigraineTracker
+
+# Environment configuration
 .env
+.env.*
+!.env.example
+
+# Composer dependencies
+/vendor/
+
+# Application storage
+/storage/logs/*
+!/storage/logs/.gitkeep
+
+/storage/cache/*
+!/storage/cache/.gitkeep
+
+# Local database backups
+*.sql.bak
+*.dump
+
+# Local development files
+/public/uploads/*
+!/public/uploads/.gitkeep
+
