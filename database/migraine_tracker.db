@@ -1,0 +1,591 @@
+
+-- =========================================
+-- 1. USERS
+-- Stores user accounts
+-- =========================================
+
+CREATE TABLE users (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    username VARCHAR(50) UNIQUE,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    display_name VARCHAR(100),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+
+-- =========================================
+-- 2. USER SETTINGS
+-- Stores personal application settings
+-- =========================================
+
+CREATE TABLE user_settings (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NOT NULL UNIQUE,
+    theme ENUM('dark', 'light', 'system') NOT NULL DEFAULT 'dark',
+    timezone VARCHAR(64) NOT NULL DEFAULT 'Europe/Amsterdam',
+    sleep_goal_hours DECIMAL(4,2) NOT NULL DEFAULT 8.00,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_user_settings_user
+        FOREIGN KEY (user_id) REFERENCES users(id)
+        ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+
+-- =========================================
+-- 3. USER LOCATIONS
+-- Stores locations used for weather data
+-- =========================================
+
+CREATE TABLE user_locations (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NOT NULL,
+    location_name VARCHAR(100),
+    city VARCHAR(100) NOT NULL,
+    country_code CHAR(2) NOT NULL DEFAULT 'NL',
+    latitude DECIMAL(9,6),
+    longitude DECIMAL(9,6),
+    is_default BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_user_locations_user
+        FOREIGN KEY (user_id) REFERENCES users(id)
+        ON DELETE CASCADE,
+
+    INDEX idx_user_locations_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+
+-- =========================================
+-- 4. SYMPTOMS
+-- Stores standard and custom symptoms
+-- =========================================
+
+CREATE TABLE symptoms (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NULL,
+    name VARCHAR(100) NOT NULL,
+    category VARCHAR(50) NOT NULL,
+    description TEXT,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_symptoms_user
+        FOREIGN KEY (user_id) REFERENCES users(id)
+        ON DELETE CASCADE,
+
+    INDEX idx_symptoms_user (user_id),
+    INDEX idx_symptoms_category (category)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+
+-- =========================================
+-- 5. DAILY LOGS
+-- Stores one daily registration per user
+-- =========================================
+
+CREATE TABLE daily_logs (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NOT NULL,
+    log_date DATE NOT NULL,
+    mood VARCHAR(50),
+    stress_level TINYINT UNSIGNED,
+    energy_level TINYINT UNSIGNED,
+    notes TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_daily_logs_user
+        FOREIGN KEY (user_id) REFERENCES users(id)
+        ON DELETE CASCADE,
+
+    UNIQUE KEY uq_daily_logs_user_date (user_id, log_date),
+    INDEX idx_daily_logs_date (log_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+
+-- =========================================
+-- 6. DAILY LOG SYMPTOMS
+-- Connects symptoms to daily registrations
+-- =========================================
+
+CREATE TABLE daily_log_symptoms (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    daily_log_id INT UNSIGNED NOT NULL,
+    symptom_id INT UNSIGNED NOT NULL,
+    severity TINYINT UNSIGNED NOT NULL DEFAULT 1,
+
+    CONSTRAINT fk_daily_log_symptoms_daily_log
+        FOREIGN KEY (daily_log_id) REFERENCES daily_logs(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_daily_log_symptoms_symptom
+        FOREIGN KEY (symptom_id) REFERENCES symptoms(id)
+        ON DELETE CASCADE,
+
+    UNIQUE KEY uq_daily_log_symptom (daily_log_id, symptom_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+
+-- =========================================
+-- 7. MIGRAINE ATTACKS
+-- Stores migraine attacks
+-- =========================================
+
+CREATE TABLE migraine_attacks (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NOT NULL,
+    started_at DATETIME NOT NULL,
+    ended_at DATETIME NULL,
+    pain_score TINYINT UNSIGNED NULL,
+    pain_type VARCHAR(50),
+    pain_location VARCHAR(100),
+    notes TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_migraine_attacks_user
+        FOREIGN KEY (user_id) REFERENCES users(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT chk_migraine_pain_score
+        CHECK (pain_score IS NULL OR pain_score BETWEEN 1 AND 10),
+
+    CONSTRAINT chk_migraine_attack_dates
+        CHECK (ended_at IS NULL OR ended_at >= started_at),
+
+    INDEX idx_migraine_attacks_user (user_id),
+    INDEX idx_migraine_attacks_started (started_at),
+    INDEX idx_migraine_attacks_ended (ended_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+
+-- =========================================
+-- 8. ATTACK SYMPTOMS
+-- Connects symptoms to migraine attacks
+-- =========================================
+
+CREATE TABLE attack_symptoms (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    attack_id INT UNSIGNED NOT NULL,
+    symptom_id INT UNSIGNED NOT NULL,
+    phase ENUM('before', 'during', 'after') NOT NULL,
+    severity TINYINT UNSIGNED NOT NULL DEFAULT 1,
+    notes TEXT,
+
+    CONSTRAINT fk_attack_symptoms_attack
+        FOREIGN KEY (attack_id) REFERENCES migraine_attacks(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_attack_symptoms_symptom
+        FOREIGN KEY (symptom_id) REFERENCES symptoms(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT chk_attack_symptom_severity
+        CHECK (severity BETWEEN 1 AND 10),
+
+    UNIQUE KEY uq_attack_symptom_phase
+        (attack_id, symptom_id, phase),
+
+    INDEX idx_attack_symptoms_symptom (symptom_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+
+-- =========================================
+-- 9. SLEEP LOGS
+-- Stores sleep information per night
+-- =========================================
+
+CREATE TABLE sleep_logs (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NOT NULL,
+    sleep_date DATE NOT NULL,
+    bedtime DATETIME NOT NULL,
+    wake_time DATETIME NOT NULL,
+    sleep_quality TINYINT UNSIGNED,
+    interruptions TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    notes TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_sleep_logs_user
+        FOREIGN KEY (user_id) REFERENCES users(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT chk_sleep_quality
+        CHECK (sleep_quality IS NULL OR sleep_quality BETWEEN 1 AND 10),
+
+    CONSTRAINT chk_sleep_times
+        CHECK (wake_time > bedtime),
+
+    UNIQUE KEY uq_sleep_logs_user_date (user_id, sleep_date),
+    INDEX idx_sleep_logs_date (sleep_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+
+-- =========================================
+-- 10. TRIGGERS
+-- Stores standard and custom triggers
+-- =========================================
+
+CREATE TABLE triggers (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    category VARCHAR(50) NOT NULL,
+    description TEXT,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    UNIQUE KEY uq_triggers_name_category (name, category),
+    INDEX idx_triggers_category (category)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+
+-- =========================================
+-- 11. USER TRIGGERS
+-- Connects triggers to users
+-- =========================================
+
+CREATE TABLE user_triggers (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NOT NULL,
+    trigger_id INT UNSIGNED NULL,
+    custom_name VARCHAR(100),
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_user_triggers_user
+        FOREIGN KEY (user_id) REFERENCES users(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_user_triggers_trigger
+        FOREIGN KEY (trigger_id) REFERENCES triggers(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT chk_user_trigger_source
+        CHECK (
+            (trigger_id IS NOT NULL AND custom_name IS NULL)
+            OR
+            (trigger_id IS NULL AND custom_name IS NOT NULL)
+        ),
+
+    UNIQUE KEY uq_user_trigger (user_id, trigger_id),
+    INDEX idx_user_triggers_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+
+-- =========================================
+-- 12. DAILY TRIGGERS
+-- Connects triggers to daily logs
+-- =========================================
+
+CREATE TABLE daily_triggers (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    daily_log_id INT UNSIGNED NOT NULL,
+    user_trigger_id INT UNSIGNED NOT NULL,
+    intensity TINYINT UNSIGNED,
+    notes TEXT,
+
+    CONSTRAINT fk_daily_triggers_daily_log
+        FOREIGN KEY (daily_log_id) REFERENCES daily_logs(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_daily_triggers_user_trigger
+        FOREIGN KEY (user_trigger_id) REFERENCES user_triggers(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT chk_daily_trigger_intensity
+        CHECK (intensity IS NULL OR intensity BETWEEN 1 AND 10),
+
+    UNIQUE KEY uq_daily_trigger
+        (daily_log_id, user_trigger_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+
+-- =========================================
+-- 13. ATTACK TRIGGERS
+-- Connects possible triggers to attacks
+-- =========================================
+
+CREATE TABLE attack_triggers (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    attack_id INT UNSIGNED NOT NULL,
+    user_trigger_id INT UNSIGNED NOT NULL,
+    notes TEXT,
+
+    CONSTRAINT fk_attack_triggers_attack
+        FOREIGN KEY (attack_id) REFERENCES migraine_attacks(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_attack_triggers_user_trigger
+        FOREIGN KEY (user_trigger_id) REFERENCES user_triggers(id)
+        ON DELETE CASCADE,
+
+    UNIQUE KEY uq_attack_trigger
+        (attack_id, user_trigger_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+
+-- =========================================
+-- 14. MEDICATIONS
+-- Stores a user's medication list
+-- =========================================
+
+CREATE TABLE medications (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NOT NULL,
+    name VARCHAR(150) NOT NULL,
+    active_ingredient VARCHAR(150),
+    medication_type ENUM(
+        'preventive',
+        'acute',
+        'painkiller',
+        'other'
+    ) NOT NULL DEFAULT 'other',
+    strength_value DECIMAL(8,2),
+    strength_unit VARCHAR(30),
+    notes TEXT,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_medications_user
+        FOREIGN KEY (user_id) REFERENCES users(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT chk_medication_strength
+        CHECK (strength_value IS NULL OR strength_value > 0),
+
+    INDEX idx_medications_user (user_id),
+    INDEX idx_medications_type (medication_type)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+
+-- =========================================
+-- 15. MEDICATION SCHEDULES
+-- Stores medication schedules
+-- =========================================
+
+CREATE TABLE medication_schedules (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    medication_id INT UNSIGNED NOT NULL,
+    dosage_amount DECIMAL(8,2) NOT NULL,
+    dosage_unit VARCHAR(30) NOT NULL,
+    frequency VARCHAR(100) NOT NULL,
+    times_per_day TINYINT UNSIGNED NOT NULL DEFAULT 1,
+    reminder_time TIME,
+    start_date DATE NOT NULL,
+    end_date DATE,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    notes TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_medication_schedules_medication
+        FOREIGN KEY (medication_id) REFERENCES medications(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT chk_medication_dosage
+        CHECK (dosage_amount > 0),
+
+    CONSTRAINT chk_medication_times_per_day
+        CHECK (times_per_day BETWEEN 1 AND 24),
+
+    CONSTRAINT chk_medication_schedule_dates
+        CHECK (end_date IS NULL OR end_date >= start_date),
+
+    INDEX idx_medication_schedules_medication (medication_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+
+-- =========================================
+-- 16. MEDICATION INTAKES
+-- Stores actual medication intake records
+-- =========================================
+
+CREATE TABLE medication_intakes (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    medication_id INT UNSIGNED NOT NULL,
+    schedule_id INT UNSIGNED NULL,
+    attack_id INT UNSIGNED NULL,
+    dosage_amount DECIMAL(8,2) NOT NULL,
+    dosage_unit VARCHAR(30) NOT NULL,
+    taken_at DATETIME NOT NULL,
+    effectiveness TINYINT UNSIGNED,
+    side_effects TEXT,
+    notes TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_medication_intakes_medication
+        FOREIGN KEY (medication_id) REFERENCES medications(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_medication_intakes_schedule
+        FOREIGN KEY (schedule_id) REFERENCES medication_schedules(id)
+        ON DELETE SET NULL,
+
+    CONSTRAINT fk_medication_intakes_attack
+        FOREIGN KEY (attack_id) REFERENCES migraine_attacks(id)
+        ON DELETE SET NULL,
+
+    CONSTRAINT chk_medication_intake_dosage
+        CHECK (dosage_amount > 0),
+
+    CONSTRAINT chk_medication_effectiveness
+        CHECK (
+            effectiveness IS NULL
+            OR effectiveness BETWEEN 1 AND 5
+        ),
+
+    INDEX idx_medication_intakes_medication_date
+        (medication_id, taken_at),
+
+    INDEX idx_medication_intakes_attack (attack_id),
+    INDEX idx_medication_intakes_taken_at (taken_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+
+-- =========================================
+-- 17. WEATHER LOGS
+-- Stores historical weather information
+-- =========================================
+
+CREATE TABLE weather_logs (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    location_id INT UNSIGNED NOT NULL,
+    recorded_at DATETIME NOT NULL,
+    temperature DECIMAL(5,2),
+    pressure DECIMAL(7,2),
+    humidity DECIMAL(5,2),
+    wind_speed DECIMAL(5,2),
+    weather_description VARCHAR(150),
+    weather_source VARCHAR(100),
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_weather_logs_location
+        FOREIGN KEY (location_id) REFERENCES user_locations(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT chk_weather_humidity
+        CHECK (humidity IS NULL OR humidity BETWEEN 0 AND 100),
+
+    INDEX idx_weather_location_date
+        (location_id, recorded_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+
+-- =========================================
+-- 18. NOTIFICATION SETTINGS
+-- Stores user notification preferences
+-- =========================================
+
+CREATE TABLE notification_settings (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NOT NULL,
+    notification_type ENUM(
+        'medication',
+        'daily_log',
+        'sleep',
+        'weather_change',
+        'medication_usage'
+    ) NOT NULL,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    reminder_time TIME,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_notification_settings_user
+        FOREIGN KEY (user_id) REFERENCES users(id)
+        ON DELETE CASCADE,
+
+    UNIQUE KEY uq_notification_user_type
+        (user_id, notification_type)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+
+-- =========================================
+-- 19. NOTIFICATIONS
+-- Stores generated notifications
+-- =========================================
+
+CREATE TABLE notifications (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NOT NULL,
+    title VARCHAR(150) NOT NULL,
+    message TEXT NOT NULL,
+    notification_type VARCHAR(50) NOT NULL,
+    status ENUM(
+        'pending',
+        'sent',
+        'failed',
+        'cancelled'
+    ) NOT NULL DEFAULT 'pending',
+    scheduled_for DATETIME,
+    sent_at DATETIME,
+    read_at DATETIME,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_notifications_user
+        FOREIGN KEY (user_id) REFERENCES users(id)
+        ON DELETE CASCADE,
+
+    INDEX idx_notifications_user (user_id),
+    INDEX idx_notifications_status (status),
+    INDEX idx_notifications_scheduled (scheduled_for)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+
+-- =========================================
+-- 20. PUSH SUBSCRIPTIONS
+-- Stores browser push subscriptions
+-- =========================================
+
+CREATE TABLE push_subscriptions (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NOT NULL,
+    endpoint TEXT NOT NULL,
+    endpoint_hash CHAR(64) NOT NULL,
+    p256dh_key VARCHAR(255) NOT NULL,
+    auth_token VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_push_subscriptions_user
+        FOREIGN KEY (user_id) REFERENCES users(id)
+        ON DELETE CASCADE,
+
+    UNIQUE KEY uq_push_endpoint_hash (endpoint_hash),
+    INDEX idx_push_subscriptions_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
